@@ -27,17 +27,19 @@
 // PLC 读取状态结构体
 typedef struct 
 {
-    int16_t suction_cup_state;            // 吸盘状态
-    int16_t fixture_state;                // 底托状态
-    int16_t robot_pick_state;             // 机器人取料状态
-    int16_t robot_leave_state;            // 允许机器人取料离开状态
-    int16_t table_control_state;          // 摆台控制状态
-    int16_t hydraulic_rod_rise_state;     // 液压杆上升状态
-    int16_t hydraulic_rod_lower_state;    // 液压杆下降状态
-    int16_t plc_init_state;               // PLC初始化状态
-    int16_t table_init_control_ok_state;  // 摆台初始化完成状态
-    int16_t plc_data_request_state;       // PLC数据请求状态
-    int16_t plc_unload_state;             // PLC卸货允许请求状态
+    int16_t suction_cup_state;            // 吸盘状态( 0：真空 false；1：真空 true)
+    int16_t fixture_state;                // 底托状态( 1：推出到位；2：缩回到位)
+    int16_t robot_pick_state;             // 机器人取料状态(1：有效)
+    int16_t robot_leave_state;            // 允许机器人取料离开状态(1：有效)
+    int16_t table_control_state;          // 摆台控制状态(对应摆台角度编号)
+    int16_t hydraulic_rod_rise_state;     // 液压杆上升状态(1：有效)
+    int16_t hydraulic_rod_lower_state;    // 液压杆下降状态(1：有效)
+    int16_t plc_init_state;               // PLC初始化状态(1：有效)
+    int16_t table_init_control_ok_state;  // 摆台初始化完成状态(1：有效)
+    int16_t plc_data_request_state;       // PLC数据请求状态(1：有效)
+    int16_t plc_run_state;       // PLC运行状态(1 自动运行中；2 停止中；3 初始化中)
+    int16_t plc_unload_state;             // PLC卸货允许请求状态(1：有效)
+    int16_t suction_cup_separation_cylinder_state;       // 吸盘分离气缸状态(1：推出到位；2：缩回到位)
 } PLCStatus;
 
 // 取料参数输入结构体
@@ -194,6 +196,22 @@ extern "C"
     * @return None
     */
     PLC_SDK_API void plc_set_fixture_roll_out(PLC_HANDLE handle, bool enable);
+
+    /**
+    * @brief 发送吸盘分离气缸控制推出信号
+    * @param handle 控制器句柄
+    * @param enable 是否打开
+    * @return None
+    */
+    PLC_SDK_API void plc_set_cylinder_roll_out(PLC_HANDLE handle, bool enable);
+
+    /**
+    * @brief 发送吸盘分离气缸控制缩回信号
+    * @param handle 控制器句柄
+    * @param enable 是否打开
+    * @return None
+    */
+    PLC_SDK_API void plc_set_cylinder_retract(PLC_HANDLE handle, bool enable);
 
     /**
     * @brief 发送取料完成信号
@@ -412,6 +430,20 @@ namespace plc_sdk
         void setFixtureRollOut(bool enable);
 
         /**
+        * @brief 发送吸盘分离气缸控制推出信号
+        * @param enable 是否打开
+        * @return None
+        */
+        void setSuctionCupSeparationCylinderRollOut(bool enable);
+
+        /**
+        * @brief 发送吸盘分离气缸控制缩回信号
+        * @param enable 是否打开
+        * @return None
+        */
+        void setSuctionCupSeparationCylinderRetract(bool enable);
+
+        /**
         * @brief 发送取料完成信号
         * @param enable 是否打开
         * @return None
@@ -528,6 +560,9 @@ namespace plc_sdk
         bool close_suction_cup_signal_{false};          // 吸盘关闭信号
         bool inclinometer_error_signal_{false};         // 倾角仪异常信号
         bool unload_ok_signal_{false};                  // 卸柜放置OK信号
+
+        bool suction_cup_separation_cylinder_roll_out_signal_{false}; // 吸盘分离气缸推出信号
+        bool suction_cup_separation_cylinder_retract_signal_{false};  // 吸盘分离气缸缩回信号
 
         // 吸盘分组控制状态：以下成员均由 signal_mutex_ 保护。
         // 启用分组控制后，断线重连必须重新选择，不自动沿用旧掩码。

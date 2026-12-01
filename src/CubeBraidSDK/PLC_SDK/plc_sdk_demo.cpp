@@ -16,6 +16,29 @@ static bool confirm(const char* message)
     return std::getline(std::cin, answer) && answer == "YES";
 }
 
+// PLC运行状态文本说明；未知值仍会在输出中保留原始数值。
+static const char* plcRunStateText(int16_t state)
+{
+    switch (state)
+    {
+    case 1: return "自动运行中";
+    case 2: return "停止中";
+    case 3: return "初始化中";
+    default: return "未知状态";
+    }
+}
+
+// 吸盘分离气缸到位状态文本说明。
+static const char* suctionCupSeparationCylinderStateText(int16_t state)
+{
+    switch (state)
+    {
+    case 1: return "推出到位";
+    case 2: return "缩回到位";
+    default: return "未知状态/未到位";
+    }
+}
+
 static bool selectSuctionCupAndWait(plc_sdk::PLCController& controller,
                                    int mask, int timeout_ms = 2000)
 {
@@ -187,6 +210,22 @@ int main()
         controller.updateTotalBoxState(1000, 500); // 总箱数1000、剩余500
     }
 
+    // 新增：吸盘分离气缸推出/缩回测试。
+    // 两个动作分别确认，避免未经确认连续触发相反方向的控制信号。
+    if (confirm("确认吸盘分离气缸运动区域安全且允许推出，是否发送推出信号"))
+    {
+        controller.setSuctionCupSeparationCylinderRollOut(true);
+        std::cout << "吸盘分离气缸推出命令已提交，请通过状态反馈确认是否推出到位。" << std::endl;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));   // 延时2s
+
+    if (confirm("确认吸盘分离气缸运动区域安全且允许缩回，是否发送缩回信号"))
+    {
+        controller.setSuctionCupSeparationCylinderRetract(true);
+        std::cout << "吸盘分离气缸缩回命令已提交，请通过状态反馈确认是否缩回到位。" << std::endl;
+    }
+
     // 4. 主线程循环获取后台线程读取到的实时 PLC 状态
     for (int i = 0; i < 2; ++i) 
     {
@@ -206,6 +245,12 @@ int main()
         std::cout << "摆台初始化完成状态: " << status.table_init_control_ok_state << std::endl;
         
         std::cout << "PLC请求数据状态: " << status.plc_data_request_state << std::endl;
+        std::cout << "PLC运行状态: " << status.plc_run_state
+                  << " (" << plcRunStateText(status.plc_run_state) << ")" << std::endl;
+        std::cout << "PLC卸货允许请求状态: " << status.plc_unload_state << std::endl;
+        std::cout << "吸盘分离气缸状态: " << status.suction_cup_separation_cylinder_state
+                  << " (" << suctionCupSeparationCylinderStateText(
+                         status.suction_cup_separation_cylinder_state) << ")" << std::endl;
     }
 
     // 关闭吸盘需要确认无悬空工件；不能因异常自动释放。
