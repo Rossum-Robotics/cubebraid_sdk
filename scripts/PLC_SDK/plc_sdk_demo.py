@@ -23,6 +23,7 @@ class PLCStatus(Structure):
         ("plc_run_state", c_int16),                 # PLC运行状态：1自动运行；2停止；3初始化
         ("plc_unload_state", c_int16),              # PLC卸货允许请求状态
         ("suction_cup_separation_cylinder_state", c_int16),  # 吸盘分离气缸：1推出到位；2缩回到位
+        ("suction_cup_lift_cylinder_state", c_int16),       # 吸盘顶升气缸：1推出到位；2缩回到位
     ]
 
 # 吸盘阀组8421编码（阀1~4分别为3、3、3、4个吸盘）
@@ -137,6 +138,20 @@ for name in ("plc_set_cylinder_roll_out", "plc_set_cylinder_retract"):
         func = getattr(sdk, name)
     except AttributeError:
         sys.exit(f"SDK缺少吸盘分离气缸控制接口 {name}，请重新编译并替换PLC_SDK动态库。")
+    func.argtypes = [c_void_p, c_bool]
+    func.restype = None
+
+# 检查并绑定新增的吸盘顶升气缸控制接口（C API 返回 void）。
+# 注意：PLC_SDK.h 中顶升气缸推出接口应声明为 plc_set_lift_cylinder_roll_out；
+# 若动态库未导出该符号，请先修正头文件声明并重新编译、替换 PLC_SDK 动态库。
+for name in ("plc_set_lift_cylinder_roll_out", "plc_set_lift_cylinder_retract"):
+    try:
+        func = getattr(sdk, name)
+    except AttributeError:
+        sys.exit(
+            f"SDK缺少吸盘顶升气缸控制接口 {name}，"
+            "请检查 PLC_SDK.h 中的接口声明并重新编译、替换 PLC_SDK 动态库。"
+        )
     func.argtypes = [c_void_p, c_bool]
     func.restype = None
 
@@ -288,6 +303,14 @@ class PLCController:
         """吸盘分离气缸缩回控制信号"""
         sdk.plc_set_cylinder_retract(self._handle, enable)
 
+    def set_suction_cup_lift_cylinder_roll_out(self, enable: bool):
+        """吸盘顶升气缸推出控制信号"""
+        sdk.plc_set_lift_cylinder_roll_out(self._handle, enable)
+
+    def set_suction_cup_lift_cylinder_retract(self, enable: bool):
+        """吸盘顶升气缸缩回控制信号"""
+        sdk.plc_set_lift_cylinder_retract(self._handle, enable)
+
     def control_table_angle(self, angle_mode: int):
         """控制摆台角度模式"""
         sdk.plc_control_table_angle(self._handle, angle_mode)
@@ -348,6 +371,14 @@ def plc_run_state_text(state: int) -> str:
 
 def suction_cup_separation_cylinder_state_text(state: int) -> str:
     """将吸盘分离气缸到位状态值转换为中文说明。"""
+    return {
+        1: "推出到位",
+        2: "缩回到位",
+    }.get(state, "未知状态/未到位")
+
+
+def suction_cup_lift_cylinder_state_text(state: int) -> str:
+    """将吸盘顶升气缸到位状态值转换为中文说明。"""
     return {
         1: "推出到位",
         2: "缩回到位",
@@ -424,6 +455,18 @@ def main():
             plc.set_suction_cup_separation_cylinder_retract(True)
             print("吸盘分离气缸缩回命令已提交，请通过状态反馈确认是否缩回到位。")
 
+        # 新增：吸盘顶升气缸推出/缩回测试。
+        # 两个动作分别确认，避免未经确认连续触发相反方向的控制信号。
+        if confirm("确认吸盘顶升气缸运动区域安全且允许推出，是否发送推出信号"):
+            plc.set_suction_cup_lift_cylinder_roll_out(True)
+            print("吸盘顶升气缸推出命令已提交，请通过状态反馈确认是否推出到位。")
+
+        time.sleep(2)  # 延时2秒
+
+        if confirm("确认吸盘顶升气缸运动区域安全且允许缩回，是否发送缩回信号"):
+            plc.set_suction_cup_lift_cylinder_retract(True)
+            print("吸盘顶升气缸缩回命令已提交，请通过状态反馈确认是否缩回到位。")
+
         # 示例3：循环监控实时状态（SDK缓存不是安全联锁）
         print("读取 PLC 状态:")
         for i in range(3):
@@ -438,7 +481,9 @@ def main():
                       f"({plc_run_state_text(status.plc_run_state)}) | "
                       f"卸货允许: {status.plc_unload_state} | "
                       f"吸盘分离气缸状态: {status.suction_cup_separation_cylinder_state} "
-                      f"({suction_cup_separation_cylinder_state_text(status.suction_cup_separation_cylinder_state)})")
+                      f"({suction_cup_separation_cylinder_state_text(status.suction_cup_separation_cylinder_state)}) | "
+                      f"吸盘顶升气缸状态: {status.suction_cup_lift_cylinder_state} "
+                      f"({suction_cup_lift_cylinder_state_text(status.suction_cup_lift_cylinder_state)})")
 
         # 关闭吸盘之前确认无悬空工件；异常时不能自动释放。
         if confirm("确认无悬空工件且允许关闭吸盘"):
