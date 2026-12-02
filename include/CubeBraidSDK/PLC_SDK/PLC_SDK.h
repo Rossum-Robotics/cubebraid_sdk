@@ -40,6 +40,7 @@ typedef struct
     int16_t plc_run_state;       // PLC运行状态(1 自动运行中；2 停止中；3 初始化中)
     int16_t plc_unload_state;             // PLC卸货允许请求状态(1：有效)
     int16_t suction_cup_separation_cylinder_state;       // 吸盘分离气缸状态(1：推出到位；2：缩回到位)
+    int16_t suction_cup_lift_cylinder_state;       // 吸盘顶升气缸状态(1：推出到位；2：缩回到位)
 } PLCStatus;
 
 // 取料参数输入结构体
@@ -212,6 +213,22 @@ extern "C"
     * @return None
     */
     PLC_SDK_API void plc_set_cylinder_retract(PLC_HANDLE handle, bool enable);
+
+    /**
+    * @brief 发送吸盘顶升气缸控制推出信号
+    * @param handle 控制器句柄
+    * @param enable 是否打开
+    * @return None
+    */
+    PLC_SDK_API void plc_set_lift_cylinder_roll_out(PLC_HANDLE handle, bool enable);
+
+    /**
+    * @brief 发送吸盘顶升气缸控制缩回信号
+    * @param handle 控制器句柄
+    * @param enable 是否打开
+    * @return None
+    */
+    PLC_SDK_API void plc_set_lift_cylinder_retract(PLC_HANDLE handle, bool enable);
 
     /**
     * @brief 发送取料完成信号
@@ -444,6 +461,20 @@ namespace plc_sdk
         void setSuctionCupSeparationCylinderRetract(bool enable);
 
         /**
+        * @brief 发送吸盘顶升气缸控制推出信号
+        * @param enable 是否打开
+        * @return None
+        */
+        void setSuctionCupLiftCylinderRollOut(bool enable);
+
+        /**
+        * @brief 发送吸盘顶升气缸控制缩回信号
+        * @param enable 是否打开
+        * @return None
+        */
+        void setSuctionCupLiftCylinderRetract(bool enable);
+
+        /**
         * @brief 发送取料完成信号
         * @param enable 是否打开
         * @return None
@@ -563,6 +594,9 @@ namespace plc_sdk
 
         bool suction_cup_separation_cylinder_roll_out_signal_{false}; // 吸盘分离气缸推出信号
         bool suction_cup_separation_cylinder_retract_signal_{false};  // 吸盘分离气缸缩回信号
+
+        bool suction_cup_lift_cylinder_roll_out_signal_{false}; // 吸盘顶升气缸推出信号
+        bool suction_cup_lift_cylinder_retract_signal_{false};  // 吸盘顶升气缸缩回信号
 
         // 吸盘分组控制状态：以下成员均由 signal_mutex_ 保护。
         // 启用分组控制后，断线重连必须重新选择，不自动沿用旧掩码。
