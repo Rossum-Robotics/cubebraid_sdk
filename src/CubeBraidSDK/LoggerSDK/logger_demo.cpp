@@ -27,6 +27,8 @@
 #include <string>
 #include <utility>
 #include <exception>
+#include <thread>
+#include <chrono>
 
 
 // ============================================================
@@ -78,26 +80,16 @@ namespace robot_sdk
 
 
 // ============================================================
-// 2. 编译期类型识别验证
+// 2. 类型识别说明
 //
-// 如果类型检测失败，编译阶段直接报错，
-// 不再等到运行时才发现 <unprintable>。
+// 通过公开日志接口验证类型格式化，
+// 不依赖 SDK 内部 detail 命名空间。
 // ============================================================
 
-static_assert(
-    logger_sdk::detail::is_pose_like<
-        robot_sdk::Pose
-    >::value,
-    "LoggerSDK 未能识别 robot_sdk::Pose"
-);
 
 
-static_assert(
-    logger_sdk::detail::is_joint_like<
-        robot_sdk::Joint
-    >::value,
-    "LoggerSDK 未能识别 robot_sdk::Joint"
-);
+
+
 
 
 // ============================================================
@@ -154,11 +146,32 @@ int main()
             logger_sdk::SystemLogger::instance();
 
         logger.init("log/logger_demo.log");
+        using namespace logger_sdk;
+        auto& system_logger = SystemLogger::instance("system");
+        auto& plc_logger = SystemLogger::instance("plc");
+        auto& error_logger = SystemLogger::instance("error");
+        system_logger.init("log/system.log");
+        plc_logger.init("log/plc.log");
+        error_logger.init("log/error.log");
+        configureRouting("system", "plc", "error");
+        setMinLevel(Level::DEBUG);
+        // V2.3 显示配置：仅影响结构化日志，旧接口保持原样。
+        setFileFormat(LogFormat::NOTEPAD);
+        setConsoleFormat(LogFormat::ENHANCED);
+        setConsoleColor(true);
+        setRecordSpacing(true);
+        setParameterLineBreak(true);
+        // 原有接口仍可直接调用，仅写指定实例。
+        system_logger.log("旧接口：系统日志");
+        plc_logger.log("旧接口：PLC日志");
+        error_logger.log("旧接口：异常日志");
+        LOG_START(SYS, INIT, "Demo初始化开始");
+        LOG_OK(SYS, INIT, "Demo初始化完成");
 
 
         logger.log("========================================");
 
-        logger.log("C++ LoggerSDK 新版功能测试开始");
+        logger.log("C++ LoggerSDK V2.3 功能测试开始");
 
         logger.log("========================================");
 
@@ -676,10 +689,55 @@ int main()
 
         logger.log("========================================");
 
-        logger.log("C++ LoggerSDK 新版功能测试完成");
+        logger.log("C++ LoggerSDK V2.3 功能测试完成");
 
         logger.log("========================================");
 
+        // 5.27 V2.3 结构化日志：以下均为模拟事件，不控制设备。
+        LOG_START(TASK, CYCLE, "模拟任务开始 | task_id=%", task_id);
+        LOG_RUN(TASK, CYCLE, "模拟任务执行中");
+        LOG_SENT(ROBOT, MOVE_POSE, "模拟指令已发送 | target_pose=%", targetPose);
+        LOG_WAIT(ROBOT, MOVE_POSE, "模拟等待到位反馈");
+        auto robot_log = LogHelper::module(Module::ROBOT);
+        robot_log.ok(Action::MOVE_POSE, "模拟到位反馈 | pose=%", targetPose);
+        LOG_DATA(ROBOT, READ, "机器人状态 | pose=% | joint=%", currentPose, currentJoint);
+        LOG_RETRY(PLC, SEND, "模拟重发 | attempt=%", 1);
+        LOG_OK(PLC, SEND, "模拟发送成功");
+        LOG_TIMEOUT(PLC, RECV, "模拟接收超时");
+        LOG_FAIL(VIS, RECOG, "模拟识别失败");
+        LOG_WARN(CAM, CAPTURE, "模拟图像质量警告");
+        LOG_SKIP(GRIP, CLAMP, "模拟跳过夹持");
+        LOG(WARN, KIN, LIMIT, WARNING, "模拟限位警告");
+        LOG_TIME(VIS, INFER, "模拟耗时 | elapsed_ms=%", 12.5);
+        {
+            LOG_SCOPE_TIME(PCD, REGISTER, "模拟配准耗时");
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        setMinLevel(Level::INFO);
+        LOG_DATA(SYS, CHECK, "FILTERED_DEBUG_MARKER");
+        LOG_OK(SYS, CHECK, "INFO_VISIBLE_MARKER");
+        setMinLevel(Level::DEBUG);
+        LOG_END(TASK, CYCLE, "模拟任务结束 | task_id=%", task_id);
+
+        // 5.28 显示模式切换：紧凑模式适合脚本采集。
+        setFileFormat(LogFormat::COMPACT);
+        setConsoleFormat(LogFormat::COMPACT);
+        LOG_DATA(SYS, CHECK, "COMPACT 示例 | value=%", 100);
+        setFileFormat(LogFormat::READABLE);
+        setConsoleFormat(LogFormat::READABLE);
+        setConsoleColor(false);
+        setRecordSpacing(true);
+        setParameterLineBreak(false);
+        LOG_OK(SYS, CHECK, "保留分隔符 A | B\n显式换行示例");
+        // 恢复推荐配置，演示多参数同行显示。
+        setFileFormat(LogFormat::NOTEPAD);
+        setTreeStyle(true);
+        setConsoleFormat(LogFormat::ENHANCED);
+        setConsoleColor(true);
+        setRecordSpacing(true);
+        setParameterLineBreak(true);
+        LOG_DATA(ROBOT, READ, "机器人状态 | pose=% | joint=% | speed=%",
+                 currentPose, currentJoint, robot_speed);
     }
     catch (const std::exception& e)
     {

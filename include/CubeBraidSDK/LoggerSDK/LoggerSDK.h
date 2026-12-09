@@ -586,6 +586,10 @@ namespace logger_sdk
         // 初始化日志文件
         void init(const std::string& logPath);
 
+        // 仅写文件（结构化日志分流，避免重复控制台输出）
+        void logFileOnly(const std::string& formattedLine);
+        void logStructuredLine(const std::string& msg, SystemLogger* plc, SystemLogger* error);
+
         // 普通字符串日志接口
         void log(const std::string& msg);
 
@@ -631,6 +635,9 @@ namespace logger_sdk
             );
         }
 
+
+        // V2.1：分别渲染文件与控制台，保持同一时间戳和分流顺序。
+        void logRenderedRecord(const std::string& fileBody, const std::string& consoleBody, int colorLevel, SystemLogger* plc, SystemLogger* error);
 
     private:
 
@@ -746,6 +753,8 @@ namespace logger_sdk
         // 消息格式化拼接
         // ----------------------------------------------------
 
+    public:
+        // 复用原有格式化器，结构化日志只格式化一次
         template<typename... Args>
         std::string formatMessage(
             const char* format,
@@ -823,4 +832,96 @@ extern "C" {
 
 #ifdef __cplusplus
 }
+#endif
+
+// ============================================================
+// V2.0 结构化日志：保留原接口，新增类型安全的便捷接口
+// ============================================================
+#include <chrono>
+#include <atomic>
+namespace logger_sdk {
+enum class Level { DEBUG, INFO, WARN, ERROR_LEVEL };
+inline const char* name(Level v) { switch(v) { case Level::DEBUG: return "DEBUG"; case Level::INFO: return "INFO"; case Level::WARN: return "WARN"; case Level::ERROR_LEVEL: return "ERROR"; } return "UNKNOWN"; }
+enum class Module { SYS, CFG, AGV, ROBOT, PLC, CAM, VIS, PCD, KIN, GRIP, SENSOR, TASK };
+inline const char* name(Module v) { switch(v) { case Module::SYS: return "SYS"; case Module::CFG: return "CFG"; case Module::AGV: return "AGV"; case Module::ROBOT: return "ROBOT"; case Module::PLC: return "PLC"; case Module::CAM: return "CAM"; case Module::VIS: return "VIS"; case Module::PCD: return "PCD"; case Module::KIN: return "KIN"; case Module::GRIP: return "GRIP"; case Module::SENSOR: return "SENSOR"; case Module::TASK: return "TASK"; } return "UNKNOWN"; }
+enum class Action { INIT, CONNECT, DISCONNECT, LOGIN, LOAD, SAVE, READ, WRITE, SEND, RECV, SWITCH, CHECK, RESET, RUN, STOP, TIME, MOVE_POSE, MOVE_JOINT, HOME, ARRIVE, MOVE, NAV, LOCATE, DISTANCE, CAPTURE, VIEW, EXPOSURE, INFER, RECOG, SELECT, POSE, REGISTER, GENERATE, FILTER, SEGMENT, PROJECT, TRANSFORM, FK, IK, LIMIT, SINGULAR, VACUUM, SUPPORT, CLAMP, PICK, PLACE, UNLOAD, LOAD_CARGO, CYCLE };
+inline const char* name(Action v) { switch(v) { case Action::INIT: return "INIT"; case Action::CONNECT: return "CONNECT"; case Action::DISCONNECT: return "DISCONNECT"; case Action::LOGIN: return "LOGIN"; case Action::LOAD: return "LOAD"; case Action::SAVE: return "SAVE"; case Action::READ: return "READ"; case Action::WRITE: return "WRITE"; case Action::SEND: return "SEND"; case Action::RECV: return "RECV"; case Action::SWITCH: return "SWITCH"; case Action::CHECK: return "CHECK"; case Action::RESET: return "RESET"; case Action::RUN: return "RUN"; case Action::STOP: return "STOP"; case Action::TIME: return "TIME"; case Action::MOVE_POSE: return "MOVE_POSE"; case Action::MOVE_JOINT: return "MOVE_JOINT"; case Action::HOME: return "HOME"; case Action::ARRIVE: return "ARRIVE"; case Action::MOVE: return "MOVE"; case Action::NAV: return "NAV"; case Action::LOCATE: return "LOCATE"; case Action::DISTANCE: return "DISTANCE"; case Action::CAPTURE: return "CAPTURE"; case Action::VIEW: return "VIEW"; case Action::EXPOSURE: return "EXPOSURE"; case Action::INFER: return "INFER"; case Action::RECOG: return "RECOG"; case Action::SELECT: return "SELECT"; case Action::POSE: return "POSE"; case Action::REGISTER: return "REGISTER"; case Action::GENERATE: return "GENERATE"; case Action::FILTER: return "FILTER"; case Action::SEGMENT: return "SEGMENT"; case Action::PROJECT: return "PROJECT"; case Action::TRANSFORM: return "TRANSFORM"; case Action::FK: return "FK"; case Action::IK: return "IK"; case Action::LIMIT: return "LIMIT"; case Action::SINGULAR: return "SINGULAR"; case Action::VACUUM: return "VACUUM"; case Action::SUPPORT: return "SUPPORT"; case Action::CLAMP: return "CLAMP"; case Action::PICK: return "PICK"; case Action::PLACE: return "PLACE"; case Action::UNLOAD: return "UNLOAD"; case Action::LOAD_CARGO: return "LOAD_CARGO"; case Action::CYCLE: return "CYCLE"; } return "UNKNOWN"; }
+enum class State { START, RUNNING, SENT, WAIT, SUCCESS, END, FAILED, RETRY, TIMEOUT, SKIP, WARNING, DATA, TIMING };
+inline const char* name(State v) { switch(v) { case State::START: return "START"; case State::RUNNING: return "RUNNING"; case State::SENT: return "SENT"; case State::WAIT: return "WAIT"; case State::SUCCESS: return "SUCCESS"; case State::END: return "END"; case State::FAILED: return "FAILED"; case State::RETRY: return "RETRY"; case State::TIMEOUT: return "TIMEOUT"; case State::SKIP: return "SKIP"; case State::WARNING: return "WARNING"; case State::DATA: return "DATA"; case State::TIMING: return "TIMING"; } return "UNKNOWN"; }
+// V2.1 显示模式：文件始终为纯文本；PRETTY 仅在控制台启用颜色。
+enum class LogFormat { COMPACT, READABLE, PRETTY, INDUSTRIAL, INDUSTRIAL_CONSOLE, NOTEPAD, ENHANCED };
+// V2.2：工业分层文件模式及紧凑彩色控制台模式。
+LOGGER_API void setTreeStyle(bool enabled); // 参数树形缩进
+
+LOGGER_API void setFileFormat(LogFormat format);
+LOGGER_API void setConsoleFormat(LogFormat format);
+LOGGER_API void setConsoleColor(bool enabled);
+LOGGER_API void setRecordSpacing(bool enabled);
+// 参数分行默认开启：自由文本与参数值中的分隔符无法可靠区分。
+// 如需保留分隔符可关闭，并在格式字符串中显式使用 \n；开启后将所有 " | " 视为分行标记。
+LOGGER_API void setParameterLineBreak(bool enabled);
+// 默认输出全部等级；仅影响结构化日志，不改变旧接口。
+LOGGER_API void setMinLevel(Level level);
+LOGGER_API bool enabled(Level level);
+// 使用原有命名实例；默认 system / plc / error。
+LOGGER_API void configureRouting(const std::string& systemName = "system", const std::string& plcName = "plc", const std::string& errorName = "error");
+LOGGER_API void writeStructured(Level level, Module module, Action action, State state, const std::string& message);
+class ScopeTimer;
+class ModuleLogger {
+    Module module_;
+public:
+    explicit ModuleLogger(Module m): module_(m) {}
+    template<class... Args> void write(Level l, Action a, State s, const char* fmt, Args&&... args) const {
+        if (!enabled(l)) return;
+        // 参数仅格式化一次；复用旧版格式化逻辑。
+        writeStructured(l, module_, a, s, SystemLogger::instance().formatMessage(fmt, std::forward<Args>(args)...));
+    }
+    template<class... Args> void start(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::START, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void run(Action a, const char* fmt, Args&&... args) const { write(Level::DEBUG, a, State::RUNNING, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void sent(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::SENT, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void wait(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::WAIT, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void ok(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::SUCCESS, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void end(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::END, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void fail(Action a, const char* fmt, Args&&... args) const { write(Level::ERROR_LEVEL, a, State::FAILED, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void retry(Action a, const char* fmt, Args&&... args) const { write(Level::WARN, a, State::RETRY, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void timeout(Action a, const char* fmt, Args&&... args) const { write(Level::ERROR_LEVEL, a, State::TIMEOUT, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void skip(Action a, const char* fmt, Args&&... args) const { write(Level::INFO, a, State::SKIP, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void warn(Action a, const char* fmt, Args&&... args) const { write(Level::WARN, a, State::WARNING, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void data(Action a, const char* fmt, Args&&... args) const { write(Level::DEBUG, a, State::DATA, fmt, std::forward<Args>(args)...); }
+    template<class... Args> void time(Action a, const char* fmt, Args&&... args) const { write(Level::DEBUG, a, State::TIMING, fmt, std::forward<Args>(args)...); }
+    ScopeTimer scopedTime(Action a, std::string label) const;
+};
+// 作用域计时：仅记录耗时，不代表动作成功；析构不抛异常。
+class ScopeTimer {
+    ModuleLogger logger_; Action action_; std::string label_;
+    std::chrono::steady_clock::time_point begin_; bool active_ = true;
+public:
+    ScopeTimer(ModuleLogger l, Action a, std::string label): logger_(l), action_(a), label_(std::move(label)), begin_(std::chrono::steady_clock::now()) {}
+    ScopeTimer(const ScopeTimer&) = delete;
+    ScopeTimer& operator=(const ScopeTimer&) = delete;
+    ScopeTimer(ScopeTimer&& o) noexcept: logger_(o.logger_), action_(o.action_), label_(std::move(o.label_)), begin_(o.begin_), active_(o.active_) { o.active_ = false; }
+    ~ScopeTimer() noexcept { if (active_) { try { logger_.time(action_, "% | elapsed_ms=%", label_, std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin_).count()); } catch (...) {} } }
+};
+inline ScopeTimer ModuleLogger::scopedTime(Action a, std::string label) const { return ScopeTimer(*this,a,std::move(label)); }
+struct LogHelper { static ModuleLogger module(Module m) { return ModuleLogger(m); } };
+} // namespace logger_sdk
+// 宏仅作为快捷入口；如项目已有同名宏，可禁用后使用对象接口。
+#ifndef LOGGER_DISABLE_SHORT_MACROS
+#define LOG_START(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).start(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_RUN(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::DEBUG)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).run(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_SENT(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).sent(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_WAIT(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).wait(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_OK(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).ok(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_END(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).end(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_FAIL(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::ERROR_LEVEL)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).fail(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_RETRY(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::WARN)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).retry(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_TIMEOUT(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::ERROR_LEVEL)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).timeout(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_SKIP(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::INFO)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).skip(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_WARN(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::WARN)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).warn(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_DATA(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::DEBUG)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).data(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG_TIME(mod, act, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::DEBUG)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).time(::logger_sdk::Action::act, __VA_ARGS__); } while (0)
+#define LOG(level, mod, act, state, ...) do { if (::logger_sdk::enabled(::logger_sdk::Level::level)) ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).write(::logger_sdk::Level::level, ::logger_sdk::Action::act, ::logger_sdk::State::state, __VA_ARGS__); } while (0)
+#define LOGGER_JOIN_IMPL(a,b) a##b
+#define LOGGER_JOIN(a,b) LOGGER_JOIN_IMPL(a,b)
+#define LOG_SCOPE_TIME(mod, act, label) auto LOGGER_JOIN(logger_scope_, __LINE__) = ::logger_sdk::LogHelper::module(::logger_sdk::Module::mod).scopedTime(::logger_sdk::Action::act, label)
 #endif

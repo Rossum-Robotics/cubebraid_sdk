@@ -1,4 +1,4 @@
-
+﻿
 # -*- coding: utf-8 -*-
 
 """
@@ -25,6 +25,8 @@ Python 对象的格式化在 Python 端完成。
 import os
 import sys
 import ctypes
+import threading
+from datetime import datetime
 
 from pathlib import Path
 
@@ -605,6 +607,179 @@ class LoggerSDK:
         )
 
 
+# V2.3 Python 适配层：公开 C API 仍只有三个旧接口。
+# 普通日志继续调用动态库；结构化日志由 Python 独立渲染和分流，
+# 避免旧 C API 重复打印控制台及产生不同时间戳。
+class StructuredLogger:
+    LEVELS = {"DEBUG": 0, "INFO": 1, "WARN": 2, "ERROR": 3}
+    MODULES = set("SYS CFG AGV ROBOT PLC CAM VIS PCD KIN GRIP SENSOR TASK".split())
+    ACTIONS = set("INIT CONNECT DISCONNECT LOGIN LOAD SAVE READ WRITE SEND RECV SWITCH CHECK RESET RUN STOP TIME MOVE_POSE MOVE_JOINT HOME ARRIVE MOVE NAV LOCATE DISTANCE CAPTURE VIEW EXPOSURE INFER RECOG SELECT POSE REGISTER GENERATE FILTER SEGMENT PROJECT TRANSFORM FK IK LIMIT SINGULAR VACUUM SUPPORT CLAMP PICK PLACE UNLOAD LOAD_CARGO CYCLE".split())
+    STATES = dict(START="INFO", RUNNING="DEBUG", SENT="INFO", WAIT="INFO", SUCCESS="INFO", END="INFO", FAILED="ERROR", RETRY="WARN", TIMEOUT="ERROR", SKIP="INFO", WARNING="WARN", DATA="DEBUG", TIMING="DEBUG")
+
+    # 所有适配层实例共享锁，确保 Python 结构化记录整体写入。
+    _lock = threading.RLock()
+    FORMATS = {"COMPACT", "READABLE", "PRETTY", "INDUSTRIAL", "INDUSTRIAL_CONSOLE", "NOTEPAD", "ENHANCED"}
+    COLORS = {"DEBUG": "90", "INFO": "32", "WARN": "33", "ERROR": "31"}
+
+    def __init__(self, sdk, directory):
+        self.sdk = sdk
+        self.directory = Path(directory)
+        self.min_level = "DEBUG"
+        self.file_format = "NOTEPAD"
+        self.console_format = "ENHANCED"
+        self.color = True
+        self.spacing = True
+        self.tree = True
+        self.split = True
+
+    def set_min_level(self, level):
+        if level not in self.LEVELS:
+            raise ValueError(level)
+        with self._lock:
+            self.min_level = level
+
+    def set_file_format(self, mode):
+        if mode not in self.FORMATS:
+            raise ValueError(mode)
+        with self._lock:
+            self.file_format = mode
+
+    def set_console_format(self, mode):
+        if mode not in self.FORMATS:
+            raise ValueError(mode)
+        with self._lock:
+            self.console_format = mode
+
+    def set_console_color(self, enabled):
+        with self._lock:
+            self.color = bool(enabled)
+
+    def set_record_spacing(self, enabled):
+        with self._lock:
+            self.spacing = bool(enabled)
+
+    def set_parameter_line_break(self, enabled):
+        with self._lock:
+            self.split = bool(enabled)
+
+    def set_tree_style(self, enabled):
+        # ASCII 树形参数标记，兼容普通文本查看器。
+        with self._lock:
+            self.tree = bool(enabled)
+
+    def _render(self, fields, message, mode, stamp=None):
+        # V2.3：纯文本分层，正文参数同行；保留旧模式。
+        if mode in {"NOTEPAD", "ENHANCED"}:
+            import re
+            level, module, action, state = fields
+            title = {"ERROR": "ERROR", "WARN": "WARNING"}.get(level, "")
+            if not title and module == "TASK" and action == "CYCLE" and state in {"START", "END"}:
+                title = "TASK " + state
+            body = []
+            depth = 0
+            quoted = escaped = False
+            i = 0
+            while i < len(message):
+                ch = message[i]
+                match = re.match(r" \| ([A-Za-z0-9_]+) *= *", message[i:]) if self.split and not quoted and depth == 0 and message.startswith(" | ", i) else None
+                if match:
+                    body.append("，" + match.group(1) + " = ")
+                    i += match.end()
+                    continue
+                if ch == '"' and not escaped:
+                    quoted = not quoted
+                if not quoted:
+                    if ch in "{[(": depth += 1
+                    elif ch in "}])" and depth: depth -= 1
+                escaped = ch == "\\" and not escaped
+                body.append({"\n": "\\n", "\r": "\\r"}.get(ch, f"\\x{ord(ch):02X}" if ord(ch)<32 or ord(ch)==127 else ch))
+                i += 1
+            record = f"[{stamp}] [{level}] {module}.{action} / {state}\n    " + "".join(body)
+            if title:
+                n = (52-len(title)-2)//2
+                record = "="*n + " " + title + " " + "="*(52-n-len(title)-2) + "\n" + record + "\n" + "="*52
+            return record + "\n" + ("\n" if self.spacing else "")
+        # 与 C++ V2.3 的列宽、控制字符转义和换行规则保持一致。
+        compact = mode == "COMPACT"
+        header = ("" if compact else " ").join(
+            f"[{v if compact else v.ljust(w)}]"
+            for v, w in zip(fields, (7, 7, 12, 8)))
+        industrial = mode in {"INDUSTRIAL", "INDUSTRIAL_CONSOLE"}
+        if industrial:
+            level, module, action, state = fields
+            header = f"| {level:5} | {module + '.' + action:19} | {state:8}"
+        if not compact:
+            message = message.replace("\r\n", "\n")
+            if self.split:
+                message = message.replace(" | ", "\n+- " if industrial and self.tree else "\n")
+        body = []
+        for ch in message:
+            if ch == "\n":
+                body.append("\\n" if compact else "\n    ")
+            elif ch == "\r":
+                body.append("\\r")
+            elif ord(ch) < 32 or ord(ch) == 127:
+                body.append(f"\\x{ord(ch):02X}")
+            else:
+                body.append(ch)
+        marker = {"ERROR": "[!] ", "WARN": "[~] "}.get(fields[0], "") if industrial else ""
+        separator = " | " if mode == "INDUSTRIAL_CONSOLE" else " " if compact else "\n    "
+        return header + separator + marker + "".join(body) + "\n" + ("\n" if not compact and self.spacing else "")
+
+    def _print(self, record, level):
+        # 重定向、NO_COLOR 或不支持颜色的终端自动使用纯文本。
+        color = (self.color and self.console_format in {"PRETTY", "INDUSTRIAL_CONSOLE", "ENHANCED"}
+                 and sys.stdout.isatty() and "NO_COLOR" not in os.environ)
+        if sys.platform.startswith("win"):
+            # Windows 尝试启用虚拟终端处理；失败则退化为纯文本。
+            if color:
+                try:
+                    from ctypes import wintypes
+                    kernel = ctypes.windll.kernel32
+                    kernel.GetStdHandle.argtypes = [wintypes.DWORD]
+                    kernel.GetStdHandle.restype = wintypes.HANDLE
+                    kernel.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+                    kernel.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+                    handle = kernel.GetStdHandle(-11 & 0xffffffff)
+                    mode = wintypes.DWORD()
+                    color = bool(kernel.GetConsoleMode(handle, ctypes.byref(mode)) and
+                                 kernel.SetConsoleMode(handle, mode.value | 4))
+                except (OSError, AttributeError):
+                    color = False
+        else:
+            color = color and os.environ.get("TERM", "dumb") != "dumb"
+        sys.stdout.write(f"\033[{self.COLORS[level]}m{record}\033[0m" if color else record)
+        sys.stdout.flush()
+
+    def write(self, module, action, state, fmt, *args, level=None):
+        if module not in self.MODULES or action not in self.ACTIONS or state not in self.STATES:
+            raise ValueError("无效模块、动作或状态")
+        level = self.STATES[state] if level is None else level
+        with self._lock:
+            if self.LEVELS[level] < self.LEVELS[self.min_level]:
+                return
+            msg = format_message(fmt, *args)
+            now = datetime.now()
+            stamp = now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+            def prefix(mode):
+                if mode in {"NOTEPAD", "ENHANCED"}: return ""
+                return stamp + " " if mode.startswith("INDUSTRIAL") else "[" + stamp + "] "
+            fields = (level, module, action, state)
+            record = prefix(self.file_format) + self._render(fields, msg, self.file_format, stamp)
+            folder = self.directory / now.strftime("%Y%m%d")
+            folder.mkdir(parents=True, exist_ok=True)
+            names = ["system"]
+            if module == "PLC":
+                names.append("plc")
+            if level == "ERROR":
+                names.append("error")
+            # 三路文件共用同一时间戳，控制台仅输出一次。
+            for name in names:
+                with (folder / (name + ".log")).open("a", encoding="utf-8") as stream:
+                    stream.write(record)
+            self._print(prefix(self.console_format) + self._render(fields, msg, self.console_format, stamp), level)
+
+
 # ============================================================
 # 11. Python Demo 主程序
 # ============================================================
@@ -640,13 +815,13 @@ if __name__ == "__main__":
         elif sys.platform.startswith("win"):
 
             dll_path = (
-                BASE_DIR / "../../bin/LoggerSDK.dll"
+                BASE_DIR / "../bin/LoggerSDK.dll"
             ).resolve()
 
         elif sys.platform.startswith("linux"):
 
             dll_path = (
-                BASE_DIR / "../../lib/linux/libLoggerSDK.so"
+                BASE_DIR / "../lib/linux/libLoggerSDK.so"
             ).resolve()
 
         else:
@@ -687,7 +862,7 @@ if __name__ == "__main__":
         )
 
         logger.log(
-            "Python LoggerSDK 新版功能测试开始"
+            "Python LoggerSDK V2.3 功能测试开始"
         )
 
         logger.log(
@@ -1097,13 +1272,56 @@ if __name__ == "__main__":
         )
 
         logger.log(
-            "Python LoggerSDK 新版功能测试完成"
+            "Python LoggerSDK V2.3 功能测试完成"
         )
 
         logger.log(
             "========================================"
         )
 
+
+        # 11.21 V2.3 Python 适配层示例（模拟事件）
+        structured = StructuredLogger(logger, BASE_DIR / "log")
+        # 显式展示推荐配置；默认值相同，可省略。
+        structured.set_file_format("NOTEPAD")
+        structured.set_console_format("ENHANCED")
+        structured.set_console_color(True)
+        structured.set_record_spacing(True)
+        structured.set_parameter_line_break(True)
+        structured.write("SYS", "INIT", "START", "Demo初始化开始")
+        structured.write("SYS", "INIT", "SUCCESS", "Demo初始化完成")
+        structured.write("TASK", "CYCLE", "START", "模拟任务开始 | task_id=%", task_id)
+        structured.write("ROBOT", "MOVE_POSE", "SENT", "模拟发送 | target_pose=%", target_pose)
+        structured.write("ROBOT", "MOVE_POSE", "WAIT", "模拟等待反馈")
+        structured.write("ROBOT", "MOVE_POSE", "SUCCESS", "模拟到位 | pose=%", target_pose)
+        structured.write("PLC", "SEND", "RETRY", "模拟重发 | attempt=%", 1)
+        structured.write("PLC", "RECV", "TIMEOUT", "模拟接收超时")
+        structured.write("VIS", "RECOG", "FAILED", "模拟识别失败")
+        structured.write("ROBOT", "READ", "DATA", "机器人状态 | pose=% | joint=%", current_pose, current_joint)
+        structured.set_min_level("INFO")
+        structured.write("SYS", "CHECK", "DATA", "FILTERED_DEBUG_MARKER")
+        structured.write("SYS", "CHECK", "SUCCESS", "INFO_VISIBLE_MARKER")
+        structured.set_min_level("DEBUG")
+        structured.write("TASK", "CYCLE", "END", "模拟任务结束 | task_id=%", task_id)
+        # 11.22 历史及工业显示模式切换及参数分行开关。
+        structured.set_file_format("COMPACT")
+        structured.set_console_format("COMPACT")
+        structured.write("SYS", "CHECK", "DATA", "COMPACT 示例 | value=%", 100)
+        structured.set_file_format("READABLE")
+        structured.set_console_format("READABLE")
+        structured.set_console_color(False)
+        structured.set_record_spacing(True)
+        structured.set_parameter_line_break(False)
+        structured.write("SYS", "CHECK", "SUCCESS", "保留分隔符 A | B\n显式换行示例")
+        # 恢复推荐配置。
+        structured.set_file_format("NOTEPAD")
+        structured.set_tree_style(True)
+        structured.set_console_format("ENHANCED")
+        structured.set_console_color(True)
+        structured.set_record_spacing(True)
+        structured.set_parameter_line_break(True)
+        structured.write("ROBOT", "READ", "DATA", "机器人状态 | pose=% | joint=% | speed=%",
+                         current_pose, current_joint, robot_speed)
 
     except Exception as e:
 
