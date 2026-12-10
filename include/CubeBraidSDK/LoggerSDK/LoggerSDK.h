@@ -19,7 +19,7 @@
 
 
 // ============================================================
-// 1. DLL 导出宏
+// DLL 导出宏
 // ============================================================
 
 #ifndef LOGGER_API
@@ -46,7 +46,7 @@
 
 
 // ============================================================
-// 2. 标准库头文件
+// 标准库头文件
 // ============================================================
 
 #include <string>
@@ -65,12 +65,11 @@ namespace logger_sdk
 {
 
     // ========================================================
-    // 3. 基础类型 Traits
+    // 基础类型 Traits
     // ========================================================
 
     namespace detail
     {
-
         // C++14 兼容 void_t
         template<typename...>
         using void_t = void;
@@ -137,7 +136,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 4. 自定义类型检测
+    // 自定义类型检测
     // ========================================================
 
     namespace detail
@@ -316,7 +315,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 5. 通用格式化器定义
+    // 通用格式化器定义
     // ========================================================
 
     /*
@@ -356,7 +355,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 6. STL 容器格式化
+    // STL 容器格式化
     // ========================================================
 
     template<typename T>
@@ -403,7 +402,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 7. Pose 位姿格式化
+    // Pose 位姿格式化
     // ========================================================
 
     template<typename T>
@@ -432,7 +431,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 8. Joint 关节格式化
+    // Joint 关节格式化
     // ========================================================
 
     template<typename T>
@@ -462,7 +461,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 9. std::pair 格式化
+    // std::pair 格式化
     // ========================================================
 
     template<typename First, typename Second>
@@ -489,7 +488,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 10. 枚举类型格式化
+    // 枚举类型格式化
     // ========================================================
 
     template<typename T>
@@ -513,7 +512,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 11. 普通可输出类型格式化
+    // 普通可输出类型格式化
     // ========================================================
 
     template<typename T>
@@ -538,7 +537,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 12. 通用格式化调用入口
+    // 通用格式化调用入口
     // ========================================================
 
     template<typename T>
@@ -568,7 +567,7 @@ namespace logger_sdk
 
 
     // ========================================================
-    // 13. SystemLogger 类定义
+    // SystemLogger 类定义
     // ========================================================
 
     class LOGGER_API SystemLogger
@@ -791,11 +790,12 @@ namespace logger_sdk
 
 
 // ============================================================
-// 14. C API 导出声明
+// C API 导出声明
 // ============================================================
 
 #ifdef __cplusplus
-extern "C" {
+extern "C" 
+{
 #endif
 
     /**
@@ -835,11 +835,12 @@ extern "C" {
 #endif
 
 // ============================================================
-// V2.0 结构化日志：保留原接口，新增类型安全的便捷接口
+// 结构化日志：保留原接口，新增类型安全的便捷接口
 // ============================================================
 #include <chrono>
 #include <atomic>
-namespace logger_sdk {
+namespace logger_sdk 
+{
 enum class Level { DEBUG, INFO, WARN, ERROR_LEVEL };
 inline const char* name(Level v) { switch(v) { case Level::DEBUG: return "DEBUG"; case Level::INFO: return "INFO"; case Level::WARN: return "WARN"; case Level::ERROR_LEVEL: return "ERROR"; } return "UNKNOWN"; }
 enum class Module { SYS, CFG, AGV, ROBOT, PLC, CAM, VIS, PCD, KIN, GRIP, SENSOR, TASK };
@@ -848,9 +849,9 @@ enum class Action { INIT, CONNECT, DISCONNECT, LOGIN, LOAD, SAVE, READ, WRITE, S
 inline const char* name(Action v) { switch(v) { case Action::INIT: return "INIT"; case Action::CONNECT: return "CONNECT"; case Action::DISCONNECT: return "DISCONNECT"; case Action::LOGIN: return "LOGIN"; case Action::LOAD: return "LOAD"; case Action::SAVE: return "SAVE"; case Action::READ: return "READ"; case Action::WRITE: return "WRITE"; case Action::SEND: return "SEND"; case Action::RECV: return "RECV"; case Action::SWITCH: return "SWITCH"; case Action::CHECK: return "CHECK"; case Action::RESET: return "RESET"; case Action::RUN: return "RUN"; case Action::STOP: return "STOP"; case Action::TIME: return "TIME"; case Action::MOVE_POSE: return "MOVE_POSE"; case Action::MOVE_JOINT: return "MOVE_JOINT"; case Action::HOME: return "HOME"; case Action::ARRIVE: return "ARRIVE"; case Action::MOVE: return "MOVE"; case Action::NAV: return "NAV"; case Action::LOCATE: return "LOCATE"; case Action::DISTANCE: return "DISTANCE"; case Action::CAPTURE: return "CAPTURE"; case Action::VIEW: return "VIEW"; case Action::EXPOSURE: return "EXPOSURE"; case Action::INFER: return "INFER"; case Action::RECOG: return "RECOG"; case Action::SELECT: return "SELECT"; case Action::POSE: return "POSE"; case Action::REGISTER: return "REGISTER"; case Action::GENERATE: return "GENERATE"; case Action::FILTER: return "FILTER"; case Action::SEGMENT: return "SEGMENT"; case Action::PROJECT: return "PROJECT"; case Action::TRANSFORM: return "TRANSFORM"; case Action::FK: return "FK"; case Action::IK: return "IK"; case Action::LIMIT: return "LIMIT"; case Action::SINGULAR: return "SINGULAR"; case Action::VACUUM: return "VACUUM"; case Action::SUPPORT: return "SUPPORT"; case Action::CLAMP: return "CLAMP"; case Action::PICK: return "PICK"; case Action::PLACE: return "PLACE"; case Action::UNLOAD: return "UNLOAD"; case Action::LOAD_CARGO: return "LOAD_CARGO"; case Action::CYCLE: return "CYCLE"; } return "UNKNOWN"; }
 enum class State { START, RUNNING, SENT, WAIT, SUCCESS, END, FAILED, RETRY, TIMEOUT, SKIP, WARNING, DATA, TIMING };
 inline const char* name(State v) { switch(v) { case State::START: return "START"; case State::RUNNING: return "RUNNING"; case State::SENT: return "SENT"; case State::WAIT: return "WAIT"; case State::SUCCESS: return "SUCCESS"; case State::END: return "END"; case State::FAILED: return "FAILED"; case State::RETRY: return "RETRY"; case State::TIMEOUT: return "TIMEOUT"; case State::SKIP: return "SKIP"; case State::WARNING: return "WARNING"; case State::DATA: return "DATA"; case State::TIMING: return "TIMING"; } return "UNKNOWN"; }
-// V2.1 显示模式：文件始终为纯文本；PRETTY 仅在控制台启用颜色。
+// 显示模式：文件始终为纯文本；PRETTY 仅在控制台启用颜色。
 enum class LogFormat { COMPACT, READABLE, PRETTY, INDUSTRIAL, INDUSTRIAL_CONSOLE, NOTEPAD, ENHANCED };
-// V2.2：工业分层文件模式及紧凑彩色控制台模式。
+// 工业分层文件模式及紧凑彩色控制台模式。
 LOGGER_API void setTreeStyle(bool enabled); // 参数树形缩进
 
 LOGGER_API void setFileFormat(LogFormat format);
@@ -867,11 +868,13 @@ LOGGER_API bool enabled(Level level);
 LOGGER_API void configureRouting(const std::string& systemName = "system", const std::string& plcName = "plc", const std::string& errorName = "error");
 LOGGER_API void writeStructured(Level level, Module module, Action action, State state, const std::string& message);
 class ScopeTimer;
-class ModuleLogger {
+class ModuleLogger 
+{
     Module module_;
 public:
     explicit ModuleLogger(Module m): module_(m) {}
-    template<class... Args> void write(Level l, Action a, State s, const char* fmt, Args&&... args) const {
+    template<class... Args> void write(Level l, Action a, State s, const char* fmt, Args&&... args) const 
+    {
         if (!enabled(l)) return;
         // 参数仅格式化一次；复用旧版格式化逻辑。
         writeStructured(l, module_, a, s, SystemLogger::instance().formatMessage(fmt, std::forward<Args>(args)...));
@@ -892,7 +895,8 @@ public:
     ScopeTimer scopedTime(Action a, std::string label) const;
 };
 // 作用域计时：仅记录耗时，不代表动作成功；析构不抛异常。
-class ScopeTimer {
+class ScopeTimer 
+{
     ModuleLogger logger_; Action action_; std::string label_;
     std::chrono::steady_clock::time_point begin_; bool active_ = true;
 public:
